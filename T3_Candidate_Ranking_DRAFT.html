@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<!--
+  T3 Candidate Ranking — DRAFT  (lightweight web-app version)
+  Role: Environmental Project Manager (CEQA/NEPA, California)
+
+  Single self-contained file. No build step, no dependencies, works offline.
+  Same principle as the Excel mock-up: you edit only plain readable facts and
+  the WEIGHTS control panel; every score is computed live from those weights.
+  Score is 0-100, Years is a pure additive bonus, and the single hard gate is
+  Work Authorization. Credential points start blank for Danielle to set live.
+
+  State persists in the browser (localStorage). Reject moves a candidate to the
+  Archive. Import/Export JSON or CSV to move data around.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3 Candidate Ranking — DRAFT</title>
+<style>
+  :root{
+    --navy:#1F3864; --steel:#2E5496; --light:#D9E1F2; --amber:#FFF2CC;
+    --grey:#D9D9D9; --greytext:#808080; --red:#C00000; --line:#cdd6e6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    color:#1b2436;background:#eef1f7}
+  header{background:var(--navy);color:#fff;padding:14px 20px;position:relative}
+  header h1{margin:0;font-size:19px;letter-spacing:.2px}
+  header .sub{opacity:.85;font-size:13px;margin-top:2px}
+  .draft{position:absolute;top:12px;right:16px;background:#FFC000;color:#3a2c00;
+    font-weight:800;padding:4px 12px;border-radius:4px;font-size:12px;letter-spacing:2px}
+  main{max-width:1200px;margin:0 auto;padding:16px}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:8px;
+    padding:14px 16px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .panel h2{margin:0 0 10px;font-size:14px;color:var(--navy);text-transform:uppercase;
+    letter-spacing:.5px}
+  .hint{font-size:12px;color:var(--steel);font-style:italic;margin:0 0 12px}
+  .weights{display:flex;flex-wrap:wrap;gap:18px}
+  .wblock{border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:200px}
+  .wblock h3{margin:0 0 8px;font-size:12px;color:var(--greytext);text-transform:uppercase}
+  .wrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:5px 0}
+  .wrow label{font-size:13px}
+  .wrow input{width:64px;padding:4px 6px;border:1px solid #b9c4da;border-radius:4px;
+    text-align:right;font-size:13px;background:var(--amber)}
+  .wblock.creds .wrow input{background:#FCE4D6}
+  .sum{font-weight:700}
+  .sum.bad{color:#9C0006;background:#FFC7CE;border-radius:4px;padding:2px 8px}
+  .sum.ok{color:#006100;background:#C6EFCE;border-radius:4px;padding:2px 8px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tab{border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:20px;
+    cursor:pointer;font-size:13px;font-weight:600;color:var(--steel)}
+  .tab.active{background:var(--steel);color:#fff;border-color:var(--steel)}
+  .tab .count{opacity:.7;font-weight:500;margin-left:6px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  button.act{border:1px solid var(--steel);background:#fff;color:var(--steel);
+    padding:7px 12px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600}
+  button.act:hover{background:var(--light)}
+  button.act.primary{background:var(--steel);color:#fff}
+  .tablewrap{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:8px}
+  table{border-collapse:collapse;width:100%;min-width:960px;font-size:13px}
+  th,td{border:1px solid #e3e8f2;padding:5px 7px;text-align:center;vertical-align:middle}
+  th{background:var(--steel);color:#fff;position:sticky;top:0;font-weight:600;font-size:12px;
+    cursor:pointer;white-space:nowrap}
+  th.sortable:hover{background:var(--navy)}
+  td.name,td.degree,td.creds{text-align:left}
+  td input,td select{width:100%;border:1px solid transparent;background:transparent;
+    padding:3px 4px;font-size:13px;border-radius:4px}
+  td input:focus,td select:focus{border-color:#b9c4da;background:#fff;outline:none}
+  td.name input{min-width:150px;font-weight:600}
+  td.creds input,td.degree input{min-width:120px}
+  td.score{background:#f5f8ff;font-variant-numeric:tabular-nums}
+  td.total{font-weight:800;font-variant-numeric:tabular-nums}
+  tr.rejected td{background:var(--grey)!important;color:var(--greytext);font-style:italic}
+  .reject{background:var(--red);color:#fff;border:none;padding:5px 10px;border-radius:4px;
+    cursor:pointer;font-weight:700;font-size:11px;letter-spacing:.5px}
+  .reject:hover{filter:brightness(1.15)}
+  .restore{background:#fff;border:1px solid var(--steel);color:var(--steel);padding:5px 10px;
+    border-radius:4px;cursor:pointer;font-weight:600;font-size:11px}
+  .gate{font-size:11px;color:var(--red);font-weight:700}
+  .empty{padding:24px;text-align:center;color:var(--greytext);font-style:italic}
+  footer{max-width:1200px;margin:0 auto;padding:8px 16px 28px;font-size:11px;color:#8994a8}
+  .mono{font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <div class="draft">DRAFT</div>
+  <h1>T3 Candidate Ranking</h1>
+  <div class="sub">Environmental Project Manager · CEQA/NEPA · California</div>
+</header>
+
+<main>
+  <!-- ============ WEIGHTS CONTROL PANEL ============ -->
+  <section class="panel">
+    <h2>Weights — scoring control panel</h2>
+    <p class="hint">Change any number here and every candidate score updates automatically.
+      Credential points start blank so nobody is ranked on credentials until you set them.</p>
+    <div class="weights">
+      <div class="wblock">
+        <h3>Scoring weights (points)</h3>
+        <div class="wrow"><label>Domain Fit (CEQA/NEPA depth)</label><input id="w_fit" type="number" step="1"></div>
+        <div class="wrow"><label>Credentials (cap)</label><input id="w_cred" type="number" step="1"></div>
+        <div class="wrow"><label>CA agency / utility exp.</label><input id="w_ca" type="number" step="1"></div>
+        <div class="wrow"><label>Years of experience (bonus)</label><input id="w_years" type="number" step="1"></div>
+        <div class="wrow"><label>Advanced degree (bonus)</label><input id="w_degree" type="number" step="1"></div>
+        <div class="wrow"><label>Total (must equal 100)</label><span id="w_total" class="sum">—</span></div>
+      </div>
+      <div class="wblock creds">
+        <h3>Credential points (Danielle sets these live)</h3>
+        <div class="wrow"><label>PE</label><input id="c_PE" type="number" step="1" placeholder="0"></div>
+        <div class="wrow"><label>PG</label><input id="c_PG" type="number" step="1" placeholder="0"></div>
+        <div class="wrow"><label>PMP</label><input id="c_PMP" type="number" step="1" placeholder="0"></div>
+        <div class="wrow"><label>QSD/QSP</label><input id="c_QSDQSP" type="number" step="1" placeholder="0"></div>
+        <div class="wrow"><label>QISP</label><input id="c_QISP" type="number" step="1" placeholder="0"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ VIEW TABS ============ -->
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-view="all">All Candidates<span class="count" id="ct_all"></span></button>
+    <button class="tab" data-view="new">New This Week<span class="count" id="ct_new"></span></button>
+    <button class="tab" data-view="month">Top This Month<span class="count" id="ct_month"></span></button>
+    <button class="tab" data-view="archive">Archive<span class="count" id="ct_archive"></span></button>
+  </div>
+
+  <div class="toolbar" id="toolbar">
+    <button class="act primary" id="btnAdd">+ Add candidate</button>
+    <button class="act" id="btnCSV">Export CSV</button>
+    <button class="act" id="btnJSON">Export JSON</button>
+    <button class="act" id="btnImport">Import JSON</button>
+    <button class="act" id="btnReset">Reset to sample data</button>
+    <input type="file" id="file" accept="application/json" style="display:none">
+  </div>
+
+  <div class="tablewrap">
+    <table id="grid"><thead></thead><tbody></tbody></table>
+    <div class="empty" id="empty" style="display:none"></div>
+  </div>
+</main>
+
+<footer id="foot"></footer>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ *
+ *  State & persistence
+ * ------------------------------------------------------------------ */
+const LS_KEY = "t3_candidate_ranking_draft_v1";
+const DAY = 86400000;
+const iso = d => new Date(d).toISOString().slice(0,10);
+const daysAgo = n => iso(Date.now() - n*DAY);
+
+const DEFAULT_WEIGHTS = { fit:35, cred:30, ca:15, years:10, degree:10 };
+const DEFAULT_CREDS   = { PE:null, PG:null, PMP:null, QSDQSP:null, QISP:null };
+
+// Sample data seeded on first run (dates relative to today so the 7/30-day
+// views are populated whenever the file is first opened).
+function seedData(){
+  return {
+    weights: {...DEFAULT_WEIGHTS},
+    creds: {...DEFAULT_CREDS},
+    candidates: [
+      { id:id(), name:"Eilish McNulty", date:daysAgo(5), auth:"Yes", fit:3, years:5,
+        ca:"Yes", degree:"BS Env Mgmt, Cal Poly", creds:"", status:"Earmarked" },
+      { id:id(), name:"[SAMPLE] Daniel Cruz", date:daysAgo(6), auth:"Yes", fit:3, years:14,
+        ca:"Yes", degree:"MS Engineering", creds:"PE, PMP", status:"Top-Listed" },
+      { id:id(), name:"[SAMPLE] Alex Kim", date:daysAgo(4), auth:"No", fit:2, years:11,
+        ca:"No", degree:"BS Engineering", creds:"PE", status:"Not Reviewed" },
+    ],
+    archive: []
+  };
+}
+let seq = 0;
+function id(){ return "c" + (Date.now().toString(36)) + (seq++).toString(36); }
+
+let state = load() || seedData();
+
+function load(){
+  try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch(e){ return null; }
+}
+function save(){
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch(e){}
+}
+
+/* ------------------------------------------------------------------ *
+ *  Scoring — mirrors the Excel formulas exactly
+ * ------------------------------------------------------------------ */
+// case-insensitive substring, like Excel SEARCH()
+const has = (hay, needle) => (hay||"").toLowerCase().includes(needle.toLowerCase());
+
+function scores(c){
+  const w = state.weights, cp = state.creds;
+  const num = v => (v==null || v==="" || isNaN(+v)) ? 0 : +v;
+
+  // Fit: 1=weak(.4) 2=partial(.7) 3=strong(1.0) of the Fit weight
+  const fitFactor = {1:0.4, 2:0.7, 3:1.0}[+c.fit] ?? 0;
+  const fit = num(w.fit) * fitFactor;
+
+  // Credentials: sum of matched points, capped at the Credentials weight
+  let cred = 0;
+  if (has(c.creds,"PE"))  cred += num(cp.PE);
+  if (has(c.creds,"PG"))  cred += num(cp.PG);
+  if (has(c.creds,"PMP")) cred += num(cp.PMP);
+  if (has(c.creds,"QSD") || has(c.creds,"QSP")) cred += num(cp.QSDQSP);
+  if (has(c.creds,"QISP")) cred += num(cp.QISP);
+  cred = Math.min(num(w.cred), cred);
+
+  // CA agency / utility experience
+  const ca = c.ca === "Yes" ? num(w.ca) : 0;
+
+  // Years: pure additive bonus, scales, never negative, capped at the weight
+  const years = Math.min(num(w.years), (num(c.years)/20) * num(w.years));
+
+  // Advanced degree bonus
+  const degree = (has(c.degree,"Master") || has(c.degree,"MBA") || has(c.degree,"PhD"))
+                 ? num(w.degree) : 0;
+
+  // Total — Work Authorization is the single hard gate
+  const total = c.auth === "No" ? 0 : (fit + cred + ca + years + degree);
+  return { fit, cred, ca, years, degree, total };
+}
+
+/* ------------------------------------------------------------------ *
+ *  Views
+ * ------------------------------------------------------------------ */
+let view = "all";
+let sortKey = "total", sortDir = -1;
+
+function withinDays(dateStr, n){
+  const t = new Date(dateStr).getTime();
+  return !isNaN(t) && t >= (Date.now() - n*DAY);
+}
+
+function rowsForView(){
+  if (view === "archive") return state.archive.slice();
+  let rows = state.candidates.slice();
+  if (view === "new")   rows = rows.filter(c => withinDays(c.date,7));
+  if (view === "month") rows = rows.filter(c => withinDays(c.date,30));
+  rows.sort((a,b)=>{
+    let va, vb;
+    if (sortKey === "total"){ va = scores(a).total; vb = scores(b).total; }
+    else if (sortKey === "date"){ va = a.date; vb = b.date; }
+    else if (sortKey === "years"){ va = +a.years; vb = +b.years; }
+    else { va = (a[sortKey]||"").toString().toLowerCase(); vb = (b[sortKey]||"").toString().toLowerCase(); }
+    return va < vb ? -sortDir : va > vb ? sortDir : 0;
+  });
+  return rows;
+}
+
+const STATUS = ["Not Reviewed","Earmarked","Top-Listed"];
+const COLS = [
+  ["name","Candidate","sortable"],["date","Date","sortable"],
+  ["auth","Work Auth?",""],["fit","Fit (1-3)",""],["years","Years","sortable"],
+  ["ca","CA Exp?",""],["degree","Highest Degree",""],["creds","Credentials",""],
+  ["_fit","Fit","sortable"],["_cred","Cred",""],["_ca","CA",""],["_years","Yrs",""],
+  ["_degree","Deg",""],["total","TOTAL","sortable"],["status","Status",""],["reject","",""]
+];
+
+// red-amber-green scale for a 0..100 total
+function totalColor(t){
+  const x = Math.max(0, Math.min(100, t)) / 100;
+  const c = x < .5
+    ? mix([248,105,107],[255,235,132], x/.5)
+    : mix([255,235,132],[99,190,123], (x-.5)/.5);
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+const mix = (a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+
+function render(){
+  syncWeightInputs();
+  // counts
+  el("ct_all").textContent   = state.candidates.length;
+  el("ct_new").textContent   = state.candidates.filter(c=>withinDays(c.date,7)).length;
+  el("ct_month").textContent = state.candidates.filter(c=>withinDays(c.date,30)).length;
+  el("ct_archive").textContent = state.archive.length;
+
+  const isArchive = view === "archive";
+  document.getElementById("toolbar").style.display = isArchive ? "none" : "flex";
+
+  const thead = document.querySelector("#grid thead");
+  const tbody = document.querySelector("#grid tbody");
+  thead.innerHTML = "<tr>" + COLS.map(([k,label,cls])=>{
+    const arrow = (sortKey===k) && cls.includes("sortable")
+      ? (sortDir<0?" ▾":" ▴") : "";
+    return `<th class="${cls}" data-k="${k}">${label}${cls.includes("sortable")?arrow:""}</th>`;
+  }).join("") + "</tr>";
+
+  const rows = rowsForView();
+  const empty = el("empty");
+  if (rows.length === 0){
+    tbody.innerHTML = "";
+    empty.style.display = "block";
+    empty.textContent = isArchive ? "No rejected candidates yet."
+      : view==="new" ? "No candidates received in the last 7 days."
+      : view==="month" ? "No candidates received in the last 30 days."
+      : "No candidates. Click “+ Add candidate” to start.";
+  } else {
+    empty.style.display = "none";
+    tbody.innerHTML = rows.map(c => rowHTML(c, isArchive)).join("");
+  }
+  save();
+}
+
+function rowHTML(c, isArchive){
+  const s = scores(c);
+  const rejected = c.auth === "No";
+  const sc = n => (Math.round(n*10)/10).toFixed(1);
+  const tcolor = rejected ? "" : `background:${totalColor(s.total)}`;
+
+  if (isArchive){
+    return `<tr class="${rejected?'rejected':''}" data-id="${c.id}">
+      <td class="name">${esc(c.name)}</td><td class="mono">${esc(c.date)}</td>
+      <td>${esc(c.auth)}</td><td>${esc(c.fit)}</td><td>${esc(c.years)}</td>
+      <td>${esc(c.ca)}</td><td class="degree">${esc(c.degree)}</td><td class="creds">${esc(c.creds)}</td>
+      <td class="score mono">${sc(s.fit)}</td><td class="score mono">${sc(s.cred)}</td>
+      <td class="score mono">${sc(s.ca)}</td><td class="score mono">${sc(s.years)}</td>
+      <td class="score mono">${sc(s.degree)}</td>
+      <td class="total mono" style="${tcolor}">${sc(s.total)}</td>
+      <td>${esc(c.status)}</td>
+      <td><button class="restore" data-act="restore" data-id="${c.id}">Restore</button></td></tr>`;
+  }
+
+  const sel = (val, opts) => opts.map(o=>`<option ${o==val?"selected":""}>${o}</option>`).join("");
+  return `<tr class="${rejected?'rejected':''}" data-id="${c.id}">
+    <td class="name"><input data-f="name" value="${esc(c.name)}"></td>
+    <td><input data-f="date" type="date" value="${esc(c.date)}" class="mono"></td>
+    <td><select data-f="auth">${sel(c.auth,["Yes","No"])}</select></td>
+    <td><select data-f="fit">${sel(String(c.fit),["1","2","3"])}</select></td>
+    <td><input data-f="years" type="number" min="0" step="1" value="${esc(c.years)}" class="mono"></td>
+    <td><select data-f="ca">${sel(c.ca,["Yes","No"])}</select></td>
+    <td class="degree"><input data-f="degree" value="${esc(c.degree)}"></td>
+    <td class="creds"><input data-f="creds" value="${esc(c.creds)}" placeholder="e.g. PE, PMP"></td>
+    <td class="score mono">${sc(s.fit)}</td>
+    <td class="score mono">${sc(s.cred)}</td>
+    <td class="score mono">${sc(s.ca)}</td>
+    <td class="score mono">${sc(s.years)}</td>
+    <td class="score mono">${sc(s.degree)}</td>
+    <td class="total mono" style="${tcolor}">${rejected?'<span class="gate">0 · gated</span>':sc(s.total)}</td>
+    <td><select data-f="status">${sel(c.status,STATUS)}</select></td>
+    <td><button class="reject" data-act="reject" data-id="${c.id}">REJECT</button></td></tr>`;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Events
+ * ------------------------------------------------------------------ */
+const el = i => document.getElementById(i);
+const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
+
+// weights inputs
+const WBIND = {w_fit:"fit",w_cred:"cred",w_ca:"ca",w_years:"years",w_degree:"degree"};
+const CBIND = {c_PE:"PE",c_PG:"PG",c_PMP:"PMP",c_QSDQSP:"QSDQSP",c_QISP:"QISP"};
+function syncWeightInputs(){
+  for (const [i,k] of Object.entries(WBIND)) el(i).value = state.weights[k];
+  for (const [i,k] of Object.entries(CBIND)) el(i).value = state.creds[k]==null?"":state.creds[k];
+  const tot = ["fit","cred","ca","years","degree"].reduce((a,k)=>a+(+state.weights[k]||0),0);
+  const t = el("w_total"); t.textContent = tot;
+  t.className = "sum " + (tot===100 ? "ok":"bad");
+}
+for (const [i,k] of Object.entries(WBIND))
+  el(i).addEventListener("input", e => { state.weights[k] = e.target.value===""?0:+e.target.value; render(); });
+for (const [i,k] of Object.entries(CBIND))
+  el(i).addEventListener("input", e => { state.creds[k] = e.target.value===""?null:+e.target.value; render(); });
+
+// tabs
+document.getElementById("tabs").addEventListener("click", e=>{
+  const b = e.target.closest(".tab"); if(!b) return;
+  view = b.dataset.view;
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active", t===b));
+  render();
+});
+
+// header sort
+document.querySelector("#grid thead").addEventListener("click", e=>{
+  const th = e.target.closest("th"); if(!th || !th.classList.contains("sortable")) return;
+  const k = th.dataset.k === "_fit" ? "total" : th.dataset.k;
+  if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = (k==="name"?1:-1); }
+  render();
+});
+
+// inline edits + row actions (event delegation on tbody)
+document.querySelector("#grid tbody").addEventListener("input", e=>{
+  const f = e.target.dataset.f; if(!f) return;
+  const tr = e.target.closest("tr"); const c = find(tr.dataset.id); if(!c) return;
+  c[f] = (f==="fit") ? +e.target.value : e.target.value;
+  // recompute just this row's score cells without a full re-render (keeps focus)
+  updateRowScores(tr, c);
+  // work-auth toggle greys the row -> full render for correctness
+  if (f==="auth" || f==="date") render(); else save();
+});
+document.querySelector("#grid tbody").addEventListener("click", e=>{
+  const btn = e.target.closest("button[data-act]"); if(!btn) return;
+  const cid = btn.dataset.id;
+  if (btn.dataset.act === "reject"){
+    const c = find(cid); if(!c) return;
+    if (!confirm(`Move "${c.name}" to the Archive?`)) return;
+    state.candidates = state.candidates.filter(x=>x.id!==cid);
+    state.archive.push(c);
+    render();
+  } else if (btn.dataset.act === "restore"){
+    const c = state.archive.find(x=>x.id===cid); if(!c) return;
+    state.archive = state.archive.filter(x=>x.id!==cid);
+    state.candidates.push(c);
+    render();
+  }
+});
+function updateRowScores(tr, c){
+  const s = scores(c); const sc = n => (Math.round(n*10)/10).toFixed(1);
+  const cells = tr.querySelectorAll("td.score");
+  [s.fit,s.cred,s.ca,s.years,s.degree].forEach((v,i)=>{ if(cells[i]) cells[i].textContent = sc(v); });
+  const tot = tr.querySelector("td.total");
+  if (tot){
+    if (c.auth==="No"){ tot.innerHTML='<span class="gate">0 · gated</span>'; tot.style.background=""; }
+    else { tot.textContent = sc(s.total); tot.style.background = totalColor(s.total); }
+  }
+}
+const find = id => state.candidates.find(c=>c.id===id);
+
+// toolbar
+el("btnAdd").addEventListener("click", ()=>{
+  state.candidates.unshift({ id:id(), name:"New candidate", date:iso(Date.now()), auth:"Yes",
+    fit:2, years:0, ca:"No", degree:"", creds:"", status:"Not Reviewed" });
+  view = "all";
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active", t.dataset.view==="all"));
+  render();
+});
+el("btnReset").addEventListener("click", ()=>{
+  if (confirm("Discard current data and reload the sample candidates?")){ state = seedData(); render(); }
+});
+el("btnJSON").addEventListener("click", ()=> download("T3_candidates_DRAFT.json",
+  JSON.stringify(state,null,2), "application/json"));
+el("btnCSV").addEventListener("click", exportCSV);
+el("btnImport").addEventListener("click", ()=> el("file").click());
+el("file").addEventListener("change", e=>{
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{ try{
+      const d = JSON.parse(r.result);
+      state = { weights:{...DEFAULT_WEIGHTS,...(d.weights||{})}, creds:{...DEFAULT_CREDS,...(d.creds||{})},
+        candidates:d.candidates||[], archive:d.archive||[] };
+      render();
+    } catch(err){ alert("Could not read that JSON file."); } };
+  r.readAsText(f); e.target.value = "";
+});
+
+function exportCSV(){
+  const head = ["Candidate","Date Received","Work Authorized","Domain Fit","Years",
+    "CA Agency Exp","Highest Degree","Credentials","Fit Score","Credentials Score",
+    "CA Exp Score","Years Score","Degree Bonus","TOTAL","Status"];
+  const rows = state.candidates.map(c=>{
+    const s = scores(c);
+    return [c.name,c.date,c.auth,c.fit,c.years,c.ca,c.degree,c.creds,
+      s.fit,s.cred,s.ca,s.years,s.degree,s.total,c.status]
+      .map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",");
+  });
+  download("T3_candidates_DRAFT.csv", [head.join(","),...rows].join("\n"), "text/csv");
+}
+function download(name, text, type){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text],{type}));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+
+el("foot").textContent =
+  "DRAFT mock-up · scores computed live from the Weights panel · data saved in this browser only. "
+  + "Work Authorization = No forces TOTAL to 0 (grey row). Credential points intentionally blank until set.";
+
+render();
+</script>
+</body>
+</html>
